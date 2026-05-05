@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Fluency — Interactive Mind Map</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1220;
+    --bg-2: #161a2e;
+    --panel: #1c2140;
+    --line: #2a3060;
+    --text: #e8ecff;
+    --muted: #9aa3c7;
+    --accent: #7c8cff;
+    --c-found: #5ad1c2;     /* Foundations - teal */
+    --c-deleg: #ffb454;     /* Delegation - amber  */
+    --c-descr: #6ec1ff;     /* Description - blue   */
+    --c-disc:  #c08bff;     /* Discernment - purple */
+    --c-dilig: #ff7a8a;     /* Diligence - red/pink */
+    --c-apply: #b6e36b;     /* Application - green  */
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+
+  .app {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    grid-template-rows: 56px 1fr;
+    height: 100vh;
+    overflow: hidden;
+  }
+  header {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 18px;
+    background: linear-gradient(90deg, #161a2e, #0f1220);
+    border-bottom: 1px solid var(--line);
+  }
+  header .title { font-weight: 600; letter-spacing: 0.3px; font-size: 15px; }
+  header .title small { color: var(--muted); font-weight: 400; margin-left: 8px; }
+  .controls { display: flex; gap: 8px; align-items: center; }
+  .controls button, .controls input {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    padding: 6px 10px; border-radius: 6px; font-size: 12px; cursor: pointer;
+  }
+  .controls input { min-width: 200px; cursor: text; }
+  .controls button:hover { background: #232a52; }
+
+  .canvas { position: relative; background:
+    radial-gradient(ellipse at top left, #1a1f3d 0%, #0f1220 60%);
+    overflow: hidden;
+  }
+  svg { width: 100%; height: 100%; cursor: grab; }
+  svg:active { cursor: grabbing; }
+
+  .link { fill: none; stroke: var(--line); stroke-width: 1.6px; transition: stroke 0.3s, stroke-width 0.3s; }
+  .link.active { stroke-width: 2.4px; }
+
+  .node circle {
+    stroke: #0f1220;
+    stroke-width: 2.5px;
+    cursor: pointer;
+    transition: r 0.2s ease, filter 0.2s ease;
+  }
+  .node:hover circle { filter: brightness(1.3); }
+  .node text {
+    font-size: 12.5px;
+    fill: var(--text);
+    paint-order: stroke;
+    stroke: rgba(15,18,32,0.85);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+    cursor: pointer;
+    pointer-events: none;
+  }
+  .node.has-children > circle { stroke: #fff; }
+  .node.collapsed > circle { fill-opacity: 1; }
+  .node.expanded  > circle { fill-opacity: 0.55; }
+  .node.dim text, .node.dim circle { opacity: 0.25; }
+  .node.match circle { stroke: #ffd66b; stroke-width: 3.5px; }
+
+  .seq {
+    font-size: 10px; font-weight: 700; fill: #0f1220;
+    stroke: none; pointer-events: none;
+  }
+
+  /* Right panel */
+  aside {
+    background: var(--bg-2);
+    border-left: 1px solid var(--line);
+    overflow-y: auto;
+    padding: 22px 22px 80px;
+  }
+  aside h2 { margin: 0 0 4px; font-size: 18px; }
+  aside .crumbs { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+  aside .crumbs span { color: var(--accent); }
+  aside .body { font-size: 13.5px; line-height: 1.55; color: #d6dcff; }
+  aside .body p { margin: 0 0 10px; }
+  aside .body ul { margin: 0 0 10px 18px; padding: 0; }
+  aside .body li { margin-bottom: 4px; }
+  aside .pill {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: 10.5px; font-weight: 600; margin-right: 6px; color: #0f1220;
+  }
+  aside .hint {
+    margin-top: 18px; padding: 10px 12px; background: #232a52; border-radius: 8px;
+    color: var(--muted); font-size: 12px; line-height: 1.5;
+  }
+
+  .legend {
+    position: absolute; left: 16px; bottom: 14px; z-index: 5;
+    display: flex; flex-wrap: wrap; gap: 8px;
+    background: rgba(28,33,64,0.8); backdrop-filter: blur(6px);
+    border: 1px solid var(--line); padding: 8px 10px; border-radius: 8px;
+    font-size: 11.5px; color: var(--muted);
+  }
+  .legend .item { display: flex; align-items: center; gap: 6px; }
+  .legend .dot { width: 10px; height: 10px; border-radius: 50%; }
+
+  .footer {
+    position: absolute; right: 16px; bottom: 14px;
+    font-size: 11px; color: var(--muted); z-index: 5;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="title">AI Fluency <small>— Framework &amp; Foundations · Interactive Mind Map</small></div>
+    <div class="controls">
+      <input id="search" placeholder="Search concepts…" />
+      <button id="btn-expand">Expand all</button>
+      <button id="btn-collapse">Collapse to 4Ds</button>
+      <button id="btn-fit">Fit</button>
+    </div>
+  </header>
+
+  <div class="canvas">
+    <svg id="map"></svg>
+    <div class="legend">
+      <div class="item"><span class="dot" style="background:var(--c-found)"></span>Foundations</div>
+      <div class="item"><span class="dot" style="background:var(--c-deleg)"></span>1 · Delegation</div>
+      <div class="item"><span class="dot" style="background:var(--c-descr)"></span>2 · Description</div>
+      <div class="item"><span class="dot" style="background:var(--c-disc)"></span>3 · Discernment</div>
+      <div class="item"><span class="dot" style="background:var(--c-dilig)"></span>4 · Diligence</div>
+      <div class="item"><span class="dot" style="background:var(--c-apply)"></span>Application</div>
+    </div>
+    <div class="footer">Click nodes to expand · Drag canvas to pan · Scroll to zoom</div>
+  </div>
+
+  <aside id="panel">
+    <div class="crumbs" id="crumbs">Welcome</div>
+    <h2 id="p-title">AI Fluency</h2>
+    <div class="body" id="p-body">
+      <p>This mind map walks through Anthropic's <strong>AI Fluency: Framework &amp; Foundations</strong> course in a coherent sequence — start with the foundations, move through the four core competencies (the <em>4Ds</em>), then close with how to apply them.</p>
+      <p>Click any node to drill in, or use <strong>Expand all</strong> to reveal the whole map.</p>
+      <ul>
+        <li><strong>Foundations</strong> — what AI Fluency means, modes of working with AI, how LLMs work.</li>
+        <li><strong>The 4Ds</strong> — Delegation → Description → Discernment → Diligence.</li>
+        <li><strong>Application</strong> — prompting techniques and the Description ↔ Discernment loop.</li>
+      </ul>
+      <div class="hint">Tip: nodes are numbered in recall order. Read them top-to-bottom, left-to-right.</div>
+    </div>
+  </aside>
+</div>
+
+<script>
+/* ============================================================
+   DATA — the AI Fluency course as a hierarchical tree.
+   Each node: { name, color, seq?, body? (HTML), children? }
+   ============================================================ */
+const DATA = {
+  name: "AI Fluency",
+  color: "#7c8cff",
+  body: `
+    <p><strong>AI Fluency</strong> = engaging with AI systems <em>effectively, efficiently, ethically, and safely</em>.</p>
+    <p>This course centers on <strong>human–AI collaboration</strong>, not just AI as a technology. The framework is built around four lasting competencies — the <strong>4Ds</strong> — that stay relevant as models evolve.</p>
+    <ul>
+      <li><strong>Effective</strong> — get useful results.</li>
+      <li><strong>Efficient</strong> — get them with less wasted effort.</li>
+      <li><strong>Ethical</strong> — be honest and responsible.</li>
+      <li><strong>Safe</strong> — protect people and information.</li>
+    </ul>
+  `,
+  children: [
+    {
+      name: "Foundations",
+      color: "var(--c-found)",
+      body: `<p>The conceptual ground: what fluency means, the three modes of working with AI, and how generative AI actually works.</p>`,
+      children: [
+        {
+          name: "Three Modes of Interaction",
+          color: "var(--c-found)",
+          body: `<p>Three emerging ways people work with AI. Most start with Automation; <strong>Augmentation &amp; Agency</strong> unlock the most creative work.</p>`,
+          children: [
+            { name: "Automation", color: "var(--c-found)", body: `<p>AI does work for you following <strong>explicit instructions</strong>. Best for well-defined, repeatable tasks.</p>` },
+            { name: "Augmentation", color: "var(--c-found)", body: `<p>You and AI <strong>collaborate</strong> as creative thinking and execution partners. Each contributes its strengths.</p>` },
+            { name: "Agency", color: "var(--c-found)", body: `<p>You configure AI to <strong>work independently on your behalf</strong> — shaping its knowledge and behavior rather than dictating each action.</p>` },
+          ],
+        },
+        {
+          name: "Generative AI Fundamentals",
+          color: "var(--c-found)",
+          body: `<p>What generative AI is and how today's LLMs are built.</p>`,
+          children: [
+            { name: "Creation vs. Analysis", color: "var(--c-found)", body: `<p>Traditional AI <em>categorizes</em> existing data (e.g. spam detection). <strong>Generative AI creates entirely new content</strong> — drafting an email from scratch, not classifying one.</p>` },
+            { name: "Large Language Models (LLMs)", color: "var(--c-found)", body: `<p>Models like Claude trained to predict and generate human language. <strong>"Large"</strong> = billions of parameters acting like synaptic connections in a brain.</p>` },
+            {
+              name: "Three Pillars Behind LLMs",
+              color: "var(--c-found)",
+              body: `<p>Three breakthroughs made generative AI possible.</p>`,
+              children: [
+                { name: "Algorithms", color: "var(--c-found)", body: `<p>The <strong>Transformer</strong> architecture (2017) lets models process sequences of text and understand context across long passages.</p>` },
+                { name: "Digital Data", color: "var(--c-found)", body: `<p>The internet supplied the <strong>raw material</strong> — vast text corpora the model learns human knowledge and communication from.</p>` },
+                { name: "Compute", color: "var(--c-found)", body: `<p><strong>GPUs and TPUs</strong> made it feasible to train very large models on massive datasets.</p>` },
+              ],
+            },
+            {
+              name: "How LLMs Work",
+              color: "var(--c-found)",
+              body: `<p>The lifecycle of a model.</p>`,
+              children: [
+                { name: "Pre-training", color: "var(--c-found)", body: `<p>The model analyzes billions of text examples to learn statistical relationships. The objective is simple: <strong>predict what comes next</strong>.</p>` },
+                { name: "Fine-tuning", color: "var(--c-found)", body: `<p>Refinement (often via human feedback / RLHF) so the model follows instructions, is helpful, honest, and avoids harmful content.</p>` },
+                { name: "Scaling Laws", color: "var(--c-found)", body: `<p>As models grow in size, data, and compute, performance improves predictably — and <strong>emergent capabilities</strong> like step-by-step reasoning appear without being explicitly programmed.</p>` },
+                { name: "Prompting", color: "var(--c-found)", body: `<p>The model doesn't <em>look up</em> answers. It generates a <strong>statistical continuation</strong> of your prompt based on training.</p>` },
+                { name: "Context Window", color: "var(--c-found)", body: `<p>The AI's <strong>working memory</strong> — current prompt + conversation. The model can't see anything outside it without tools (e.g. web search).</p>` },
+              ],
+            },
+          ],
+        },
+        {
+          name: "Capabilities & Limitations",
+          color: "var(--c-found)",
+          body: `<p>Working with AI is like collaborating with a <strong>new colleague</strong> — you must understand their strengths and weaknesses.</p>`,
+          children: [
+            {
+              name: "Core Capabilities",
+              color: "var(--c-found)",
+              body: `<p>What modern LLMs do well.</p>`,
+              children: [
+                { name: "Versatile Language", color: "var(--c-found)", body: `<p>Drafting emails, summarizing reports, translating, explaining complex topics across diverse fields.</p>` },
+                { name: "Zero-Shot Switching", color: "var(--c-found)", body: `<p>One model pivots between unrelated tasks (poetry → business analysis) without specialized retraining.</p>` },
+                { name: "Contextual Memory", color: "var(--c-found)", body: `<p>Maintains the <em>thread</em> of a conversation, recalling earlier details for relevant follow-ups.</p>` },
+                { name: "Tool Integration", color: "var(--c-found)", body: `<p>Modern models extend reach by calling <strong>external tools</strong> — web search, file processing, other apps.</p>` },
+              ],
+            },
+            {
+              name: "Key Limitations",
+              color: "var(--c-found)",
+              body: `<p>Where they fall short.</p>`,
+              children: [
+                { name: "Knowledge Cutoffs", color: "var(--c-found)", body: `<p>Bounded by training data — no innate knowledge of events after the cutoff date.</p>` },
+                { name: "Hallucinations", color: "var(--c-found)", body: `<p>Generate from statistical patterns, not fact-checks — can confidently state <strong>plausible but incorrect</strong> info.</p>` },
+                { name: "Context Limits", color: "var(--c-found)", body: `<p>Every model has a max window. Once exceeded, older info is effectively <em>forgotten</em>.</p>` },
+                { name: "Non-Deterministic", color: "var(--c-found)", body: `<p>Same question, different answers — probabilistic decoding (often controlled by a <strong>temperature</strong> setting).</p>` },
+                { name: "Reasoning Gaps", color: "var(--c-found)", body: `<p>Multi-step logical/mathematical chains have historically been weak, though <em>reasoning models</em> are improving this.</p>` },
+              ],
+            },
+            { name: "The Human–AI Partnership", color: "var(--c-found)", body: `<p>Best results combine <strong>human strengths</strong> (judgment, ethics, critical thinking) with <strong>AI strengths</strong> (speed, scale, pattern recognition).</p>` },
+          ],
+        },
+      ],
+    },
+
+    /* =========================== THE 4Ds =========================== */
+    {
+      name: "1 · Delegation",
+      color: "var(--c-deleg)",
+      seq: "1",
+      body: `
+        <p><span class="pill" style="background:var(--c-deleg)">D1</span> Thoughtful decisions about what work is for <strong>you</strong>, what's for <strong>AI</strong>, and what's for <strong>both together</strong> — and how to distribute it.</p>
+        <p>Effective delegation requires both <strong>domain expertise</strong> and <strong>understanding of AI capabilities</strong>.</p>
+      `,
+      children: [
+        {
+          name: "Problem Awareness",
+          color: "var(--c-deleg)",
+          body: `<p>Clearly define your goals and the work needed <em>before</em> involving AI.</p>
+                 <ul><li>What does <strong>success</strong> look like?</li><li>What kind of thinking and work is needed?</li></ul>
+                 <p>AI fluency <strong>begins with and depends on your expertise</strong>.</p>`,
+        },
+        {
+          name: "Platform Awareness",
+          color: "var(--c-deleg)",
+          body: `<p>Working knowledge of available AI systems and their specific strengths and limits.</p>
+                 <ul><li>Which models perform best for the work you have in mind?</li><li>Which prioritize speed? creativity? depth? accuracy?</li></ul>`,
+        },
+        {
+          name: "Task Delegation",
+          color: "var(--c-deleg)",
+          body: `<p>Strategically divide the work.</p>
+                 <ul>
+                   <li>What could be usefully <strong>automated</strong>?</li>
+                   <li>Where does <strong>augmentation</strong> create more value than working separately?</li>
+                   <li>What should be done by a <strong>human alone</strong>?</li>
+                   <li>What could be done by an <strong>agent</strong> on your behalf?</li>
+                 </ul>`,
+        },
+      ],
+    },
+
+    {
+      name: "2 · Description",
+      color: "var(--c-descr)",
+      seq: "2",
+      body: `
+        <p><span class="pill" style="background:var(--c-descr)">D2</span> Communicating with AI in ways that create a productive collaborative environment.</p>
+        <p>Don't just craft prompts — <strong>build a shared thinking environment</strong>: explain tasks, ask questions, provide context, guide the interaction.</p>
+        <p>Clear communication up front saves time and produces better results.</p>
+      `,
+      children: [
+        {
+          name: "Product Description",
+          color: "var(--c-descr)",
+          body: `<p><strong>What</strong> you want the final output to be.</p>
+                 <ul><li>Outputs, format, audience, style</li><li>Constraints and context</li></ul>
+                 <p>Don't assume — give the AI the information it needs to deliver what you're <em>actually</em> looking for.</p>`,
+        },
+        {
+          name: "Process Description",
+          color: "var(--c-descr)",
+          body: `<p><strong>How</strong> you want the AI to approach the task. Often more important than <em>what</em>.</p>
+                 <ul><li>Specific data and key tasks</li><li>Preferred order of steps</li><li>Methods or frameworks to apply</li></ul>`,
+        },
+        {
+          name: "Performance Description",
+          color: "var(--c-descr)",
+          body: `<p><strong>How</strong> you want the AI to behave during the collaboration.</p>
+                 <ul><li>Concise vs. detailed</li><li>Challenging vs. supportive</li><li>Focused on ideas vs. analysis</li></ul>
+                 <p>AI tools are <strong>interactive systems</strong> — not databases or vending machines.</p>`,
+        },
+        {
+          name: "Effective Prompting Techniques",
+          color: "var(--c-descr)",
+          body: `<p>Six foundational techniques to improve interactions.</p>`,
+          children: [
+            { name: "Be Specific", color: "var(--c-descr)", body: `<p>Vague: "Tell me about climate change."<br/>Specific: <em>"Explain three major impacts of climate change on agriculture in tropical regions, with examples from the past decade."</em></p>` },
+            { name: "Offer Examples", color: "var(--c-descr)", body: `<p>Show what "good" looks like. Two short before/after examples beat a paragraph of instructions.</p>` },
+            { name: "Specify Output Constraints", color: "var(--c-descr)", body: `<p>Define sections, length, color palette, tone — anything that pins the shape of the result.</p>` },
+            { name: "Break Down Complex Tasks", color: "var(--c-descr)", body: `<p>Chain-of-thought prompting: list explicit steps the model should take in order.</p>` },
+            { name: "Provide Context", color: "var(--c-descr)", body: `<p>Background information, constraints, the audience — anything that shifts the model toward the right answer.</p>` },
+            { name: "Define Role / Style / Tone", color: "var(--c-descr)", body: `<p><em>"Explain rainbows from the perspective of an experienced science teacher speaking to a bright 10-year-old."</em></p>` },
+            { name: "Give Thinking Space", color: "var(--c-descr)", body: `<p>Ask the model to think through factors, constraints, and approaches <em>before</em> recommending a solution.</p>` },
+            { name: "Ask AI for Help with Prompting", color: "var(--c-descr)", body: `<p>Secret weapon: <em>"I'm trying to get you to help me with [goal]. Can you help me craft an effective prompt?"</em></p>` },
+          ],
+        },
+        {
+          name: "Iterative Refinement",
+          color: "var(--c-descr)",
+          body: `<p>Prompting is iterative: <strong>create → review → refine</strong>.</p>
+                 <ul>
+                   <li>Add specificity or context</li>
+                   <li>Provide examples of desired output</li>
+                   <li>Break the task into smaller steps</li>
+                   <li>Try a different technique</li>
+                   <li>Ask for variations or different formats</li>
+                   <li>Check confidence: <em>"How confident are you?"</em></li>
+                   <li>Reset the conversation when it's gone off track</li>
+                 </ul>`,
+        },
+        {
+          name: "Patterns vs. Pitfalls",
+          color: "var(--c-descr)",
+          body: `<p><strong>What works:</strong> clear task overview, output format, examples, constraints, rich background.</p>
+                 <p><strong>Common mistakes:</strong> assuming Claude can read your mind, overloading one prompt with unrelated tasks, vague success criteria, no feedback on previous responses.</p>`,
+        },
+      ],
+    },
+
+    {
+      name: "3 · Discernment",
+      color: "var(--c-disc)",
+      seq: "3",
+      body: `
+        <p><span class="pill" style="background:var(--c-disc)">D3</span> Critically evaluating <strong>what</strong> AI produces, <strong>how</strong> it produces it, and <strong>how</strong> it behaves.</p>
+        <p>You need: <strong>domain expertise</strong> + understanding of AI's typical shortcomings. Discernment works hand-in-hand with Description in a continuous feedback loop.</p>
+      `,
+      children: [
+        {
+          name: "Product Discernment",
+          color: "var(--c-disc)",
+          body: `<p>Judge the <strong>quality of the output</strong>.</p>
+                 <ul>
+                   <li>Factually accurate?</li>
+                   <li>Appropriate to audience &amp; purpose?</li>
+                   <li>Coherent and well-structured?</li>
+                   <li>Meets my requirements?</li>
+                   <li>Adds value?</li>
+                 </ul>`,
+        },
+        {
+          name: "Process Discernment",
+          color: "var(--c-disc)",
+          body: `<p>Judge the <strong>problem-solving approach</strong>.</p>
+                 <ul>
+                   <li>Logical inconsistencies</li>
+                   <li>Lapses in attention</li>
+                   <li>Inappropriate steps</li>
+                   <li>Stuck on one small detail</li>
+                   <li>Trapped in circular reasoning</li>
+                 </ul>`,
+        },
+        {
+          name: "Performance Discernment",
+          color: "var(--c-disc)",
+          body: `<p>Judge AI <strong>behavior</strong> in the collaboration itself.</p>
+                 <ul>
+                   <li>Communication style appropriate?</li>
+                   <li>Information at the right level?</li>
+                   <li>Response to feedback appropriate?</li>
+                   <li>Interaction efficient?</li>
+                 </ul>`,
+        },
+        {
+          name: "Feedback &amp; Correction",
+          color: "var(--c-disc)",
+          body: `<p>Effective feedback:</p>
+                 <ul>
+                   <li>Specify the problem</li>
+                   <li>Explain why it's a problem</li>
+                   <li>Provide concrete suggestions for improvement</li>
+                   <li>Revise your instructions or examples</li>
+                 </ul>`,
+        },
+        {
+          name: "Description ↔ Discernment Loop",
+          color: "var(--c-disc)",
+          body: `<p>The core working pattern of human–AI collaboration:</p>
+                 <ol>
+                   <li><strong>Describe</strong> what you need (Product / Process / Performance)</li>
+                   <li><strong>Discern</strong> the quality of what you get (Product / Process / Performance)</li>
+                   <li><strong>Refine</strong> — feedback, clarify, iterate</li>
+                   <li><strong>Integrate</strong> your own expertise — make final decisions, take responsibility</li>
+                 </ol>`,
+        },
+      ],
+    },
+
+    {
+      name: "4 · Diligence",
+      color: "var(--c-dilig)",
+      seq: "4",
+      body: `
+        <p><span class="pill" style="background:var(--c-dilig)">D4</span> Taking responsibility — being rigorous, transparent, and accountable.</p>
+        <p>Responsibility starts with <strong>awareness</strong>. Diligence keeps AI collaboration not only effective and efficient, but also <strong>ethical and safe</strong>.</p>
+      `,
+      children: [
+        {
+          name: "Creation Diligence",
+          color: "var(--c-dilig)",
+          body: `<p>Be critical and intentional about <strong>which</strong> AI systems you choose and <strong>how</strong> you use them.</p>
+                 <ul>
+                   <li>The AI systems we use</li>
+                   <li>How we work with them</li>
+                   <li>The impacts of that interaction</li>
+                 </ul>`,
+        },
+        {
+          name: "Transparency Diligence",
+          color: "var(--c-dilig)",
+          body: `<p>Be open and accurate about AI's role with relevant stakeholders.</p>
+                 <ul>
+                   <li>Who needs to know?</li>
+                   <li>How should I communicate this?</li>
+                   <li>What level of detail is needed?</li>
+                 </ul>`,
+        },
+        {
+          name: "Deployment Diligence",
+          color: "var(--c-dilig)",
+          body: `<p>Take informed responsibility for outputs you use or share.</p>
+                 <ul>
+                   <li>Verify facts</li>
+                   <li>Check for biases</li>
+                   <li>Ensure accuracy</li>
+                   <li>Check usage rights</li>
+                 </ul>`,
+        },
+        {
+          name: "Ethical Frameworks",
+          color: "var(--c-dilig)",
+          body: `<p>Layered guidance for responsible use:</p>
+                 <ul>
+                   <li>Personal guidelines</li>
+                   <li>Organizational policies</li>
+                   <li>Professional standards</li>
+                   <li>Industry codes of conduct</li>
+                   <li>Legal &amp; regulatory frameworks</li>
+                 </ul>
+                 <p><em>Staying informed is itself part of diligence.</em></p>`,
+        },
+        {
+          name: "Diligence Statement",
+          color: "var(--c-dilig)",
+          body: `<p>A transparent acknowledgment of AI's role + your commitment to responsibility for the final output. Should cover:</p>
+                 <ul>
+                   <li>Which AI systems you used</li>
+                   <li>How AI contributed</li>
+                   <li>Your review process</li>
+                   <li>Your assertion of responsibility</li>
+                   <li>Context-specific considerations (academic, professional, …)</li>
+                 </ul>`,
+        },
+      ],
+    },
+
+    /* =========================== APPLICATION =========================== */
+    {
+      name: "Application",
+      color: "var(--c-apply)",
+      body: `<p>Putting the 4Ds to work in your own projects and ongoing practice.</p>`,
+      children: [
+        {
+          name: "Project Workflow",
+          color: "var(--c-apply)",
+          body: `<p>The course's recommended end-to-end flow.</p>`,
+          children: [
+            { name: "1. Choose a Project", color: "var(--c-apply)", body: `<p>Medium-sized, multi-step, ~1 hour, genuinely interesting. Communication, research, creative, or learning project.</p>` },
+            { name: "2. Vision &amp; Goals", color: "var(--c-apply)", body: `<p>Talk it through with Claude until you're clear on what success looks like and why it's valuable.</p>` },
+            { name: "3. Task Breakdown (Delegation)", color: "var(--c-apply)", body: `<p>Identify major tasks, assess human vs AI strengths per task, plan collaboration points, save the plan.</p>` },
+            { name: "4. Execute via D↔D Loops", color: "var(--c-apply)", body: `<p>Run Description → Discernment → Refine → Integrate for each task until completion.</p>` },
+            { name: "5. Add a Diligence Statement", color: "var(--c-apply)", body: `<p>Disclose AI's role, your review process, and your responsibility for the final output.</p>` },
+          ],
+        },
+        {
+          name: "Personal AI Fluency Plan",
+          color: "var(--c-apply)",
+          body: `<p>Build a structured plan for ongoing development.</p>
+                 <ul>
+                   <li><strong>Self-assess</strong> each 4D competency (novice / developing / confident)</li>
+                   <li>Identify which interaction modes (Automation, Augmentation, Agency) you use most/least effectively</li>
+                   <li><strong>Pick 1–2 priorities</strong></li>
+                   <li>Plan specific activities, timeline, resources, and success signals</li>
+                 </ul>`,
+        },
+        {
+          name: "Personal Prompt &amp; Pattern Library",
+          color: "var(--c-apply)",
+          body: `<p>Curate effective patterns over time.</p>
+                 <ul>
+                   <li>Templates for 5–10 recurring tasks (with placeholders)</li>
+                   <li>Description techniques that work for different task types</li>
+                   <li>Discernment patterns for evaluating outputs</li>
+                   <li>Searchable, updatable reference</li>
+                 </ul>`,
+        },
+        {
+          name: "Game Night (Practice)",
+          color: "var(--c-apply)",
+          body: `<p>Playful practice for Description &amp; Discernment.</p>
+                 <ul>
+                   <li>Swap riddles — pay attention to <em>why</em> Claude guesses what it does</li>
+                   <li>Co-operative crosswords — practice steering reasoning</li>
+                   <li>Word association — spot questionable connections</li>
+                   <li>Twenty questions, collaborative storytelling, RPGs</li>
+                   <li>Concepts &amp; constraints (e.g. "explain using cooking metaphors only")</li>
+                 </ul>`,
+        },
+        {
+          name: "Personal AI Policy",
+          color: "var(--c-apply)",
+          body: `<p>Your own guidelines for responsible AI use.</p>
+                 <ul>
+                   <li>When &amp; how you'll use AI in different contexts</li>
+                   <li>Boundaries for sensitive / confidential info</li>
+                   <li>Quality control for AI-assisted work</li>
+                   <li>Disclosure practices &amp; attribution templates</li>
+                 </ul>`,
+        },
+      ],
+    },
+  ],
+};
+
+/* ============================================================
+   RENDER — D3 collapsible horizontal tree
+   ============================================================ */
+const svg = d3.select("#map");
+const gRoot = svg.append("g");
+
+const zoom = d3.zoom()
+  .scaleExtent([0.3, 2.5])
+  .on("zoom", (e) => gRoot.attr("transform", e.transform));
+svg.call(zoom);
+
+let i = 0;
+let root;
+
+const dx = 30;   // vertical spacing
+const dy = 230;  // horizontal spacing per depth
+
+const treeLayout = d3.tree().nodeSize([dx, dy]);
+
+const diagonal = d3.linkHorizontal().x(d => d.y).y(d => d.x);
+
+// Resolve var(--xxx) tokens
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+function resolveColor(c) {
+  if (!c) return "#7c8cff";
+  const m = c.match(/var\((--[a-z0-9\-]+)\)/i);
+  return m ? cssVar(m[1]) : c;
+}
+
+function init() {
+  root = d3.hierarchy(DATA);
+  root.x0 = 0;
+  root.y0 = 0;
+  root.descendants().forEach((d, idx) => {
+    d.id = ++i;
+    d._children = d.children;
+    // collapse depth >= 2 by default for a clean opening view
+    if (d.depth >= 2) d.children = null;
+  });
+  update(root);
+  setTimeout(fitToContent, 80);
+}
+
+function update(source) {
+  const nodes = root.descendants().reverse();
+  const links = root.links();
+
+  treeLayout(root);
+
+  let left = root, right = root;
+  root.eachBefore(node => {
+    if (node.x < left.x) left = node;
+    if (node.x > right.x) right = node;
+  });
+
+  const height = right.x - left.x + dx * 4;
+
+  const transition = svg.transition().duration(450);
+
+  // ----- nodes -----
+  const node = gRoot.selectAll("g.node").data(nodes, d => d.id);
+
+  const nodeEnter = node.enter().append("g")
+    .attr("class", d => "node" + (d._children ? " has-children" : "") + (d.children ? " expanded" : " collapsed"))
+    .attr("transform", d => `translate(${source.y0},${source.x0})`)
+    .attr("opacity", 0)
+    .on("click", (event, d) => {
+      // toggle children
+      if (d._children) {
+        d.children = d.children ? null : d._children;
+      }
+      selectNode(d);
+      update(d);
+    });
+
+  nodeEnter.append("circle")
+    .attr("r", d => d.depth === 0 ? 9 : (d._children ? 7 : 5))
+    .attr("fill", d => resolveColor(d.data.color));
+
+  // sequence number badge for the 4D top-level competency nodes
+  nodeEnter.filter(d => d.data.seq)
+    .append("text")
+    .attr("class", "seq")
+    .attr("text-anchor", "middle")
+    .attr("dy", "0.32em")
+    .text(d => d.data.seq);
+
+  nodeEnter.append("text")
+    .attr("dy", "0.32em")
+    .attr("x", d => d._children || d.children ? -12 : 12)
+    .attr("text-anchor", d => d._children || d.children ? "end" : "start")
+    .text(d => d.data.name);
+
+  node.merge(nodeEnter).transition(transition)
+    .attr("transform", d => `translate(${d.y},${d.x})`)
+    .attr("opacity", 1);
+
+  node.merge(nodeEnter)
+    .attr("class", d => "node" + (d._children ? " has-children" : "") + (d.children ? " expanded" : " collapsed"));
+
+  node.exit().transition(transition).remove()
+    .attr("transform", d => `translate(${source.y},${source.x})`)
+    .attr("opacity", 0);
+
+  // ----- links -----
+  const link = gRoot.selectAll("path.link").data(links, d => d.target.id);
+
+  const linkEnter = link.enter().insert("path", "g")
+    .attr("class", "link")
+    .attr("stroke", d => resolveColor(d.target.data.color))
+    .attr("stroke-opacity", 0.6)
+    .attr("d", () => {
+      const o = { x: source.x0, y: source.y0 };
+      return diagonal({ source: o, target: o });
+    });
+
+  link.merge(linkEnter).transition(transition).attr("d", diagonal);
+  link.exit().transition(transition).remove()
+    .attr("d", () => {
+      const o = { x: source.x, y: source.y };
+      return diagonal({ source: o, target: o });
+    });
+
+  root.eachBefore(d => { d.x0 = d.x; d.y0 = d.y; });
+}
+
+/* ============================================================
+   PANEL
+   ============================================================ */
+function selectNode(d) {
+  const path = d.ancestors().reverse().map(n => n.data.name);
+  document.getElementById("crumbs").innerHTML =
+    path.slice(0, -1).map(p => `<span>${p}</span>`).join(" › ") + (path.length > 1 ? " › " : "") + path[path.length - 1];
+  document.getElementById("p-title").textContent = d.data.name;
+  document.getElementById("p-body").innerHTML = d.data.body || "<p><em>No additional notes for this node.</em></p>";
+
+  // emphasize ancestor links
+  d3.selectAll("path.link").classed("active", false);
+  const ancestorIds = new Set(d.ancestors().map(a => a.id));
+  d3.selectAll("path.link").classed("active", l => ancestorIds.has(l.target.id));
+}
+
+/* ============================================================
+   CONTROLS
+   ============================================================ */
+function expandAll() {
+  root.each(d => { if (d._children) d.children = d._children; });
+  update(root);
+  setTimeout(fitToContent, 60);
+}
+function collapseTo4Ds() {
+  root.each(d => {
+    if (d.depth >= 1) d.children = null;
+    else if (d._children) d.children = d._children;
+  });
+  update(root);
+  setTimeout(fitToContent, 60);
+}
+function fitToContent() {
+  const bbox = gRoot.node().getBBox();
+  const svgEl = svg.node();
+  const w = svgEl.clientWidth, h = svgEl.clientHeight;
+  if (!bbox.width || !bbox.height) return;
+  const padding = 40;
+  const scale = Math.min(
+    (w - padding * 2) / bbox.width,
+    (h - padding * 2) / bbox.height,
+    1.2
+  );
+  const tx = (w - bbox.width * scale) / 2 - bbox.x * scale;
+  const ty = (h - bbox.height * scale) / 2 - bbox.y * scale;
+  svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity.translate(tx, ty).scale(scale));
+}
+
+document.getElementById("btn-expand").addEventListener("click", expandAll);
+document.getElementById("btn-collapse").addEventListener("click", collapseTo4Ds);
+document.getElementById("btn-fit").addEventListener("click", fitToContent);
+
+/* search: dim non-matching, highlight matching, expand path to matches */
+document.getElementById("search").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  if (!q) {
+    root.each(d => { d._match = false; });
+    d3.selectAll("g.node").classed("dim", false).classed("match", false);
+    return;
+  }
+  // mark matches
+  let matches = [];
+  root.each(d => {
+    const hay = (d.data.name + " " + (d.data.body || "")).toLowerCase();
+    d._match = hay.includes(q);
+    if (d._match) matches.push(d);
+  });
+  // expand all ancestors of matches
+  matches.forEach(m => {
+    let p = m.parent;
+    while (p) { if (p._children) p.children = p._children; p = p.parent; }
+  });
+  update(root);
+  setTimeout(() => {
+    d3.selectAll("g.node")
+      .classed("dim", d => !d._match && !d.descendants().some(x => x._match) && !d.ancestors().some(x => x._match))
+      .classed("match", d => d._match);
+  }, 50);
+});
+
+window.addEventListener("resize", () => fitToContent());
+
+init();
+</script>
+</body>
+</html>
